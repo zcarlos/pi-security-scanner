@@ -12,7 +12,7 @@ review.
 Install the published package from Pi:
 
 ```bash
-pi install npm:@josecarlos61/pi-security-scanner
+pi install npm:@josecarlos61/security-scanner
 ```
 
 ## Commands
@@ -31,10 +31,11 @@ To include another local file or directory in the scan:
 /security-scan path\to\extension
 ```
 
-The scan also includes the configured Pi extension/package locations. It
-checks JavaScript and TypeScript files (`.js`, `.cjs`, `.mjs`, `.jsx`, `.ts`,
-and `.tsx`), skips `node_modules` and `.git`, and does not execute the files.
-Findings are listed by severity with file and line information.
+The scan also includes the configured Pi extension/package locations and
+recursively scans JavaScript and TypeScript files in
+`~/.pi/agent/npm/node_modules`, including nested dependencies. It skips `.git`
+directories and excludes its own installed package. It does not execute
+scanned files. Findings are listed by severity with file and line information.
 
 Scan a public GitHub repository's default branch:
 
@@ -63,6 +64,7 @@ Download progress and results appear in the status line and scanner widget.
 
 Toggle runtime confirmations for suspicious operations. The shield is enabled
 by default, and its setting is saved in `~/.pi/agent/security-scanner.json`.
+Toggle it with `/security-shield` or `Ctrl+Alt+S`.
 When enabled, it asks before:
 
 - Using `curl` or `wget` with unencrypted `http://`

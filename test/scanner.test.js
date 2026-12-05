@@ -1,8 +1,33 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scanSource, stripComments } from "../src/scanner.js";
+import { scanSource, scanExtensions, stripComments, discoverScanRoots } from "../src/scanner.js";
 import securityScannerExtension, { bashWarning, protectedFileWarning, shieldStatus } from "../src/index.js";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+test("scans nested npm packages under a node_modules root", (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-security-scanner-"));
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+
+  const nodeModulesRoot = path.join(tempDir, "node_modules");
+  const sourcePath = path.join(nodeModulesRoot, "@scope", "package", "node_modules", "nested", "lib", "deep", "more", "source.js");
+  const excludedPackagePath = path.join(nodeModulesRoot, "@josecarlos61", "security-scanner");
+  const excludedSourcePath = path.join(excludedPackagePath, "src", "own.js");
+  fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
+  fs.writeFileSync(sourcePath, "eval(input);");
+  fs.mkdirSync(path.dirname(excludedSourcePath), { recursive: true });
+  fs.writeFileSync(excludedSourcePath, "eval(input);");
+
+  const findings = scanExtensions({
+    cwd: tempDir,
+    roots: [nodeModulesRoot],
+    excludedPaths: [excludedPackagePath],
+  });
+  assert.ok(findings.some((finding) => finding.file === sourcePath));
+  assert.ok(findings.every((finding) => !finding.file.startsWith(excludedPackagePath + path.sep)));
+  assert.ok(discoverScanRoots(tempDir).includes(path.join(os.homedir(), ".pi", "agent", "npm", "node_modules")));
+});
 
 test("extension entry point does not emit toast notifications", () => {
   const source = fs.readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
@@ -21,6 +46,7 @@ test("scanner messages render below the editor", async () => {
     registerCommand(name, command) {
       if (name === "security-scan") scanCommand = command.handler;
     },
+    registerShortcut() {},
   };
   securityScannerExtension(pi);
 
@@ -36,6 +62,23 @@ test("scanner messages render below the editor", async () => {
 
   assert.equal(widgets.length, 1);
   assert.deepEqual(widgets[0][2], { placement: "belowEditor" });
+});
+
+test("security shield registers a keyboard shortcut", () => {
+  let shortcut;
+  const pi = {
+    on() {},
+    registerCommand() {},
+    registerShortcut(key, options) {
+      shortcut = { key, ...options };
+    },
+  };
+
+  securityScannerExtension(pi);
+
+  assert.equal(shortcut.key, "ctrl+alt+s");
+  assert.equal(shortcut.description, "Toggle security shield");
+  assert.equal(typeof shortcut.handler, "function");
 });
 
 test("scanSource detects eval and prompt injection", () => {

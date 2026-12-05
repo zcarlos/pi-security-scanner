@@ -141,27 +141,37 @@ function walkFiles(root, options = {}) {
   const found = [];
   const excluded = (options.excludedPaths || []).map((item) => path.resolve(item));
   const shouldExclude = (target) => excluded.some((item) => path.resolve(target) === item || path.resolve(target).startsWith(item + path.sep));
+  const includeNodeModules = path.basename(path.resolve(root)) === "node_modules";
+  const maxDepth = includeNodeModules ? Infinity : 6;
+  const pending = [{ directory: root, depth: 0 }];
 
-  function visit(directory, depth) {
-    if (depth > 6 || shouldExclude(directory) || path.basename(directory) === "node_modules" || path.basename(directory) === ".git") return;
+  while (pending.length > 0) {
+    const { directory, depth } = pending.pop();
+    if (
+      depth > maxDepth ||
+      shouldExclude(directory) ||
+      path.basename(directory) === ".git" ||
+      (!includeNodeModules && path.basename(directory) === "node_modules")
+    ) continue;
     let entries;
     try {
       entries = fs.readdirSync(directory, { withFileTypes: true });
     } catch {
-      return;
+      continue;
     }
     for (const entry of entries) {
       const target = path.join(directory, entry.name);
       if (shouldExclude(target)) continue;
       if (entry.isDirectory()) {
-        if (entry.name !== "node_modules" && entry.name !== ".git") visit(target, depth + 1);
+        if (entry.name !== ".git" && (includeNodeModules || entry.name !== "node_modules")) {
+          pending.push({ directory: target, depth: depth + 1 });
+        }
       } else if (entry.isFile() && /\.(?:[cm]?js|ts|tsx|jsx)$/.test(entry.name)) {
         found.push(target);
       }
     }
   }
 
-  visit(root, 0);
   return found;
 }
 
@@ -171,6 +181,7 @@ export function discoverScanRoots(cwd) {
     path.join(homedir, ".pi", "agent", "extensions"),
     path.join(homedir, ".pi", "agent", "packages"),
     path.join(homedir, ".pi", "agent", "npm"),
+    path.join(homedir, ".pi", "agent", "npm", "node_modules"),
     path.join(homedir, ".pi", "agent", "tmp", "extensions"),
     path.join(cwd, ".pi", "extensions"),
   ];

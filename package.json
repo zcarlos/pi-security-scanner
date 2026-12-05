@@ -1,11 +1,11 @@
 {
-  "name": "@josecarlos61/pi-security-scanner",
-  "version": "1.0.4",
+  "name": "@josecarlos61/security-scanner",
+  "version": "1.0.9",
   "description": "Runtime protection and static security scanning for Pi coding agent",
   "type": "module",
   "keywords": ["pi-package", "security", "scanner"],
   "pi": {
-    "extensions": ["./src/index.js"]
+    "extensions": ["./index.js"]
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"

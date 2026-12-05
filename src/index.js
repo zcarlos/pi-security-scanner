@@ -64,20 +64,32 @@ async function confirmWarning(ctx, title, reason) {
 function countSourceFiles(root, excludedPaths = []) {
   let count = 0;
   const excluded = excludedPaths.map((item) => path.resolve(item));
+  const shouldExclude = (target) => excluded.some((item) => target === item || target.startsWith(item + path.sep));
+  const includeNodeModules = path.basename(path.resolve(root)) === "node_modules";
+  const maxDepth = includeNodeModules ? Infinity : 6;
+  const pending = [{ directory: root, depth: 0 }];
 
-  function visit(directory, depth) {
-    if (depth > 6) return;
+  while (pending.length > 0) {
+    const { directory, depth } = pending.pop();
+    if (
+      depth > maxDepth ||
+      shouldExclude(path.resolve(directory)) ||
+      path.basename(directory) === ".git" ||
+      (!includeNodeModules && path.basename(directory) === "node_modules")
+    ) continue;
     let entries;
     try {
       entries = fs.readdirSync(directory, { withFileTypes: true });
     } catch {
-      return;
+      continue;
     }
     for (const entry of entries) {
       const target = path.resolve(directory, entry.name);
-      if (excluded.some((item) => target === item || target.startsWith(item + path.sep))) continue;
+      if (shouldExclude(target)) continue;
       if (entry.isDirectory()) {
-        if (entry.name !== "node_modules" && entry.name !== ".git") visit(target, depth + 1);
+        if (entry.name !== ".git" && (includeNodeModules || entry.name !== "node_modules")) {
+          pending.push({ directory: target, depth: depth + 1 });
+        }
       } else if (entry.isFile() && /\.(?:[cm]?js|ts|tsx|jsx)$/.test(entry.name)) {
         count++;
       }
@@ -86,7 +98,7 @@ function countSourceFiles(root, excludedPaths = []) {
 
   try {
     const stat = fs.statSync(root);
-    if (stat.isDirectory()) visit(root, 0);
+    if (stat.isDirectory()) return count;
     else if (stat.isFile()) count++;
   } catch {
     // Missing roots do not contribute to the file count.
@@ -113,6 +125,12 @@ function displayFindings(ctx, findings, prefix = "Security scan") {
 export default function securityScannerExtension(pi) {
   let shieldEnabled = readShieldEnabled();
 
+  const toggleShield = async (ctx) => {
+    shieldEnabled = !shieldEnabled;
+    writeShieldEnabled(shieldEnabled);
+    ctx.ui.setStatus("security-shield", shieldStatus(shieldEnabled));
+  };
+
   pi.on("session_start", async (_event, ctx) => {
     shieldEnabled = readShieldEnabled();
     ctx.ui.setStatus("security-shield", shieldStatus(shieldEnabled));
@@ -120,11 +138,12 @@ export default function securityScannerExtension(pi) {
 
   pi.registerCommand("security-shield", {
     description: "Enable or disable the Pi security runtime shield",
-    handler: async (_args, ctx) => {
-      shieldEnabled = !shieldEnabled;
-      writeShieldEnabled(shieldEnabled);
-      ctx.ui.setStatus("security-shield", shieldStatus(shieldEnabled));
-    },
+    handler: async (_args, ctx) => toggleShield(ctx),
+  });
+
+  pi.registerShortcut("ctrl+alt+s", {
+    description: "Toggle security shield",
+    handler: toggleShield,
   });
 
   pi.registerCommand("security-scan", {
@@ -170,15 +189,19 @@ export default function securityScannerExtension(pi) {
       const extraRoot = args.trim() ? path.resolve(args.trim()) : null;
       const roots = extraRoot ? [...new Set([extraRoot, ...scanRoots(ctx.cwd)])] : scanRoots(ctx.cwd);
       const packageDir = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1")), "..");
+      const excludedPaths = [
+        packageDir,
+        path.join(os.homedir(), ".pi", "agent", "npm", "node_modules", "@josecarlos61", "security-scanner"),
+      ];
       const findings = scanExtensions({
         cwd: ctx.cwd,
         roots,
-        excludedPaths: [packageDir],
+        excludedPaths,
       });
 
       if (findings.length === 0) {
         const fileCount = roots.reduce(
-          (count, root) => count + countSourceFiles(root, [packageDir]),
+          (count, root) => count + countSourceFiles(root, excludedPaths),
           0,
         );
         ctx.ui.setStatus(
@@ -235,6 +258,7 @@ function scanRoots(cwd) {
     path.join(homedir, ".pi", "agent", "extensions"),
     path.join(homedir, ".pi", "agent", "packages"),
     path.join(homedir, ".pi", "agent", "npm"),
+    path.join(homedir, ".pi", "agent", "npm", "node_modules"),
     path.join(homedir, ".pi", "agent", "tmp", "extensions"),
     path.join(cwd, ".pi", "extensions"),
   ];
